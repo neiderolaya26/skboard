@@ -1,7 +1,7 @@
 """skboard — DataRobot-style leaderboard and insights for your own scikit-learn models.
 
     import skboard
-    skboard.log_model("m50 sin exp", "LGBM base", model,
+    skboard.log_model("mi proyecto", "LGBM base", model,
                       X_valid=Xv, y_valid=yv, X_train=Xt, y_train=yt, pos_label=1)
 
 Then: `uv run streamlit run app.py` in the sk-explorer folder.

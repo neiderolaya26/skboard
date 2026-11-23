@@ -10,7 +10,7 @@ app = ["streamlit>=1.40", "plotly>=5.24", "openpyxl>=3.1"]
 shap = ["shap>=0.45"]
 
 [dependency-groups]
-dev = ["skboard[app]"]
+dev = ["skboard[app]", "pytest>=8"]
 
 [build-system]
 requires = ["hatchling"]
@@ -18,3 +18,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/skboard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]

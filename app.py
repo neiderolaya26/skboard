@@ -235,7 +235,7 @@ def go_to(page: str, **state):
 # threshold, chart and payoff survive navigation.
 _KEEP = ("mid", "show_holdout", "cmp_src", "curve_kind", "fi_kind", "lift_n")
 for _k in list(ss.keys()):
-    if _k in _KEEP or str(_k).startswith(("th_", "thd_", "src_", "fe_var_", "pay_")):
+    if _k in _KEEP or str(_k).startswith(("thr_", "src_", "fe_var_", "pay_")):
         ss[_k] = ss[_k]
 ss.setdefault("curve_kind", "Precision-Recall")
 ss.setdefault("lift_n", 10)
@@ -315,8 +315,10 @@ def bins_axis(n: int) -> str:
 
 
 def save_direction():
-    skboard.set_project_option(pinfo["name"], high_is_bad=ss[f"hib_{slug}"], store=STORE)
-    st.cache_data.clear()
+    value = ss.get(f"hib_{slug}")
+    if isinstance(value, bool):  # the toggle's key can be missing if the browser resends it after a view change
+        skboard.set_project_option(pinfo["name"], high_is_bad=value, store=STORE)
+        st.cache_data.clear()
 
 
 def nav_path(*items: tuple[str, str | None]):
@@ -727,22 +729,23 @@ elif ss.page == "Modelo":
         r = part["roc"]
         pts = sorted(r["points"], key=lambda p: p["threshold"])
         best_i = max(range(len(pts)), key=lambda i: pts[i].get("f1_score") or 0)
-        th_key = f"th_{mid}_{src}"
-        if not isinstance(ss.get(th_key), int) or not 0 <= ss[th_key] < len(pts):
-            ss[th_key] = best_i  # index into pts; the value shown is the threshold itself
+        # One threshold per model + partition. Its value lives in a plain session key (`thr_…`, never owned by a
+        # widget, so Streamlit never drops it); the two sliders (ROC and Distribución) are views of it: they are
+        # loaded from it before drawing and write back through a callback that tolerates a missing widget key
+        # (the browser can resend a slider whose key Streamlit already discarded, e.g. after changing view).
+        thr_key, th_key, thd_key = f"thr_{mid}_{src}", f"th_{mid}_{src}", f"thd_{mid}_{src}"
+        if not isinstance(ss.get(thr_key), int) or not 0 <= ss[thr_key] < len(pts):
+            ss[thr_key] = best_i  # index into pts; the value shown is the threshold itself
+        ss[th_key] = ss[thd_key] = ss[thr_key]
 
         def th_fmt(i: int) -> str:
             t_ = pts[i]["threshold"]
             return f"{t_:.4f}" if t_ >= 1e-3 else f"{t_:.2e}"
 
-        # One threshold per model+partition, driven from two sliders (ROC and Distribución). Streamlit does not
-        # allow two widgets with the same key, so each slider has its own key and a callback mirrors the other.
-        thd_key = f"thd_{mid}_{src}"
-        if ss.get(thd_key) != ss[th_key]:
-            ss[thd_key] = ss[th_key]
-
-        def sync_threshold(from_key: str, to_key: str):
-            ss[to_key] = ss[from_key]
+        def sync_threshold(widget_key: str, store_key: str):
+            v = ss.get(widget_key)
+            if isinstance(v, int):
+                ss[store_key] = v
 
         def threshold_metrics(pt: dict, counts: bool = False):
             """Metrics at the chosen threshold; recomputed on every slider move."""
@@ -764,8 +767,8 @@ elif ss.page == "Modelo":
 
         with tabs["roc"]:
             st.select_slider("Umbral de predicción", options=list(range(len(pts))), key=th_key, format_func=th_fmt,
-                             on_change=sync_threshold, args=(th_key, thd_key))
-            th_i = ss[th_key]
+                             on_change=sync_threshold, args=(th_key, thr_key))
+            th_i = ss[thr_key]
             pt, th = pts[th_i], th_fmt(th_i)
             g1, g2 = st.columns([1.15, 1])
             with g1:
@@ -815,7 +818,7 @@ elif ss.page == "Modelo":
                 threshold_metrics(pt)
 
         with tabs["curves"]:
-            th_i = ss[th_key]
+            th_i = ss[thr_key]
             pt, th = pts[th_i], th_fmt(th_i)
             kinds = ["Precision-Recall", "Cumulative Gain", "Cumulative Lift", "Profit Curve"]
             kind = st.segmented_control("Gráfico", kinds, key="curve_kind") or kinds[0]
@@ -901,8 +904,8 @@ elif ss.page == "Modelo":
 
         with tabs["dist"]:
             st.select_slider("Umbral de predicción", options=list(range(len(pts))), key=thd_key, format_func=th_fmt,
-                             on_change=sync_threshold, args=(thd_key, th_key))
-            th_i = ss[thd_key]
+                             on_change=sync_threshold, args=(thd_key, thr_key))
+            th_i = ss[thr_key]
             th = th_fmt(th_i)
             label("Distribución de predicciones")
             fig = go.Figure()
