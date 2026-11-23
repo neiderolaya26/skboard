@@ -15,7 +15,7 @@ import streamlit as st
 
 import skboard
 import ui_theme
-from help_texts import h, param_help
+from help_texts import h, param_help, tuning_for
 from skboard import BACKTEST_PREFIX as BT, store_dir
 
 st.set_page_config(page_title="skboard", page_icon=":material/query_stats:", layout="wide")
@@ -37,7 +37,7 @@ MUTED = T["reference"]
 DOT = dict(width=2, color=T["surface"])  # ring that lifts a highlighted marker off the line under it
 CHART_FONT = "Segoe UI Variable Text, Segoe UI, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
 HIGHER = ("auc", "gini", "kolmogorov", "pr curve", "fve", "mcc", "rate@", "r squared")
-PAGES = {"Proyectos": ":material/folder_open:", "Leaderboard": ":material/leaderboard:",
+PAGES = {"Proyectos": ":material/folder_open:", "Data": ":material/dataset:", "Leaderboard": ":material/leaderboard:",
          "Modelo": ":material/insights:", "Comparar": ":material/compare_arrows:",
          "Featurelists": ":material/list_alt:"}
 KPIS = {"Binary": [("AUC", 4), ("Kolmogorov-Smirnov", 4), ("Gini Norm", 4), ("LogLoss", 4), ("Rate@Top10%", 3)],
@@ -437,6 +437,144 @@ if ss.page == "Proyectos":
         st.caption("Selecciona un proyecto para abrir su leaderboard.")
     st.stop()
 
+
+# ------------------------------------------------------------------ Data (automatic EDA, like DataRobot)
+
+
+@st.cache_data(ttl=30)
+def eda_profiles(slug_: str) -> dict[str, dict]:
+    out = {}
+    for f in sorted((STORE / slug_ / "eda").glob("*.json"), key=lambda p_: p_.stat().st_mtime, reverse=True):
+        try:
+            prof = json.loads(f.read_text(encoding="utf-8"))
+            out[prof.get("name", f.stem)] = prof
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+if ss.page == "Data":
+    header("Data", path=(("Proyectos", "Proyectos"), (pinfo["name"], None)))
+    profs = eda_profiles(slug)
+    with st.expander("Cargar un dataset para perfilar", icon=":material/upload_file:", expanded=not profs):
+        st.caption("CSV, XLSX o Parquet. Si trae la columna del target se calcula también la importancia de cada "
+                   "variable; si no, solo el perfil (como el EDA1 de DataRobot). Se perfilan hasta 100.000 filas.")
+        up = st.file_uploader("Dataset", type=["csv", "xlsx", "xls", "parquet"], key="eda_file")
+        c1, c2, c3 = st.columns([2, 1, 1], vertical_alignment="bottom")
+        dname = c1.text_input("Nombre", value=pathlib.Path(up.name).stem if up else "Dataset", key="eda_name")
+        dtarget = c2.text_input("Columna objetivo", value=str(pinfo["target"]), key="eda_target")
+        if c3.button("Perfilar", type="primary", icon=":material/play_arrow:", disabled=up is None, width="stretch"):
+            try:
+                with st.spinner("Perfilando el dataset…"):
+                    info = skboard.add_dataset(pinfo["name"], read_table(up), target=dtarget, name=dname, store=STORE)
+            except Exception as e:
+                st.error(f"No se pudo perfilar el dataset: {e}")
+            else:
+                st.cache_data.clear()
+                ss.eda_sel = info["name"]
+                st.toast(f"Dataset '{info['name']}' perfilado: {info['rows']:,} filas, {info['columns']} columnas",
+                         icon=":material/check_circle:")
+                st.rerun()
+    if not profs:
+        st.info("Este proyecto aún no tiene EDA. Se calcula solo al registrar el primer modelo, o carga un dataset "
+                "arriba (también con `skboard.add_dataset(...)`).")
+        st.stop()
+    names_ = list(profs)
+    if ss.get("eda_sel") not in names_:
+        ss.eda_sel = names_[0]
+    if len(names_) > 1:
+        st.segmented_control("Dataset", names_, key="eda_sel")
+    prof = profs[ss.eda_sel]
+    feats = pd.DataFrame(prof["features"])
+    tinfo = prof.get("target")
+
+    k = st.columns(4)
+    k[0].metric("Filas", f"{prof['rows_total']:,}",
+                help="Filas del dataset" + (f"; se perfilaron {prof['rows_profiled']:,} (muestra)."
+                                            if prof.get("sampled") else "."))
+    k[1].metric("Variables", f"{prof['columns']:,}", help="Columnas del dataset sin contar el target.")
+    if tinfo and tinfo.get("task") == "Binary":
+        k[2].metric(f"Tasa de {tinfo.get('positive_class')}", f"{tinfo['positive_rate']:.1%}",
+                    help="Proporción de la clase positiva del target en el dataset.")
+    elif tinfo:
+        k[2].metric(f"Media de {tinfo['name']}", fmt(tinfo["mean"], 2), help="Promedio del target en el dataset.")
+    else:
+        k[2].metric("Target", "no incluido", help="El dataset no traía la columna objetivo: no hay importancia.")
+    n_flag = int((feats["flags"].map(len) > 0).sum())
+    k[3].metric("Variables con alertas", n_flag, help="Variables con al menos una alerta de calidad de datos.")
+
+    leak = feats[feats["flags"].map(lambda fl: any("fuga" in x for x in fl))]
+    if len(leak):
+        st.warning("Posible fuga de target en: **" + ", ".join(map(html.escape, leak["feature"])) + "**. Una variable "
+                   "que predice el target casi perfecto suele contener información del resultado (posterior a la "
+                   "decisión). Revísala antes de entrenar.", icon=":material/warning:")
+    st.caption(f"Perfil «{prof['name']}» calculado {prof.get('created', '').replace('T', ' ')}. "
+               "Selecciona una variable para ver su distribución.")
+
+    order_col = "importance_norm" if feats["importance_norm"].notna().any() else "missing_pct"
+    feats = feats.sort_values(order_col, ascending=order_col == "missing_pct", na_position="last").reset_index(drop=True)
+    tbl = feats[["feature", "type", "importance_norm", "unique", "missing_pct", "mean", "std", "median", "min", "max"]
+                if "mean" in feats else ["feature", "type", "importance_norm", "unique", "missing_pct"]].copy()
+    tbl["Calidad"] = feats["flags"].map(lambda fl: " · ".join(fl) if fl else "")
+    ev = st.dataframe(
+        tbl, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+        height=min(38 * (len(tbl) + 1) + 3, 560),
+        column_config={
+            "feature": st.column_config.TextColumn("Variable", width="medium"),
+            "type": st.column_config.TextColumn("Tipo"),
+            "importance_norm": st.column_config.ProgressColumn(
+                "Importancia", format="percent", min_value=0.0, max_value=1.0,
+                help="Poder predictivo de la variable por sí sola frente al target, relativo a la más fuerte "
+                     "(100 %). Binario: Gini univariado; regresión: R² de las medias por tramo. Se calcula con "
+                     "validación en dos mitades para no premiar variables tipo ID."),
+            "unique": st.column_config.NumberColumn("Únicos", format="%d"),
+            "missing_pct": st.column_config.ProgressColumn("Faltantes", format="percent", min_value=0.0, max_value=1.0),
+            **{c_: st.column_config.NumberColumn(t_, format="%.4g") for c_, t_ in
+               (("mean", "Media"), ("std", "Desv. est."), ("median", "Mediana"), ("min", "Mín"), ("max", "Máx"))},
+            "Calidad": st.column_config.TextColumn("Calidad de datos", width="large"),
+        })
+    fi_ = ev.selection.rows[0] if ev.selection.rows else 0
+    f = feats.iloc[fi_]
+    st.subheader(f["feature"])
+    q = st.columns(5)
+    q[0].metric("Tipo", f["type"])
+    q[1].metric("Únicos", f"{int(f['unique']):,}")
+    q[2].metric("Faltantes", f"{f['missing_pct']:.1%}", help="Porcentaje de filas sin valor en esta variable.")
+    q[3].metric("Importancia", "—" if pd.isna(f["importance_norm"]) else f"{f['importance_norm']:.0%}",
+                help="Poder predictivo univariado relativo a la variable más fuerte (100 %).")
+    if f["type"] == "Numeric":
+        q[4].metric("Media", fmt(f["mean"], 4), help="Promedio de la variable (sin faltantes).")
+    else:
+        q[4].metric("Valor más frecuente", str(f.get("top")), f"{f.get('top_pct') or 0:.1%} de las filas",
+                    delta_color="off")
+    hist = pd.DataFrame(f["histogram"])
+    label("Distribución")
+    fig = go.Figure(go.Bar(x=hist["label"], y=hist["rows"], marker=dict(color=BLUE, cornerradius=4),
+                           hovertemplate="%{x}<br>%{y:,} filas<extra></extra>"))
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=list(hist["label"]))
+    chart(style(fig, 300, legend=False, yaxis_title="Filas", bargap=0.15))
+    if hist["target"].notna().any() and tinfo:
+        base_t = tinfo.get("positive_rate") if tinfo.get("task") == "Binary" else tinfo.get("mean")
+        label(f"{'Tasa de ' + str(tinfo.get('positive_class')) if tinfo.get('task') == 'Binary' else 'Media de ' + tinfo['name']} por tramo")
+        fig = go.Figure()
+        fig.add_scatter(x=hist["label"], y=hist["target"], mode="lines+markers", name="Target promedio",
+                        line=dict(color=ORANGE, width=2), marker=dict(size=8),
+                        customdata=hist["rows"], hovertemplate="%{x}<br>%{y:,.3f} · %{customdata:,} filas<extra></extra>")
+        fig.add_scatter(x=[hist["label"].iloc[0], hist["label"].iloc[-1]], y=[base_t, base_t], mode="lines",
+                        name=f"Promedio general {fmt(base_t, 3)}", line=dict(dash="dot", color=MUTED, width=1.5),
+                        hoverinfo="skip")
+        fig.update_xaxes(type="category", categoryorder="array", categoryarray=list(hist["label"]))
+        chart(style(fig, 300, yaxis_title="Target promedio", hovermode="x unified"))
+    if f["flags"]:
+        st.markdown("**Alertas de calidad:** " + " · ".join(f["flags"]))
+    if tinfo and tinfo.get("task") == "Regression" and tinfo.get("histogram"):
+        with st.expander(f"Distribución del target ({tinfo['name']})"):
+            th_ = pd.DataFrame(tinfo["histogram"])
+            fig = go.Figure(go.Bar(x=th_["label"], y=th_["rows"], marker=dict(color=AQUA, cornerradius=4)))
+            fig.update_xaxes(type="category")
+            chart(style(fig, 280, legend=False, yaxis_title="Filas", bargap=0.1))
+    st.stop()
+
 lb, metrics = leaderboard(slug)
 if not len(lb):
     header(pinfo["name"], path=(("Proyectos", "Proyectos"), (pinfo["name"], None)))
@@ -574,14 +712,15 @@ elif ss.page == "Modelo":
         tab_names = [":material/show_chart: ROC y umbral", ":material/stacked_line_chart: Curvas",
                      ":material/bar_chart: Lift", ":material/area_chart: Distribución",
                      ":material/star: Feature Impact", ":material/timeline: Feature Effects",
-                     ":material/table_chart: Métricas", ":material/account_tree: Blueprint"]
+                     ":material/table_chart: Métricas", ":material/account_tree: Blueprint",
+                     ":material/tune: Advanced Tuning"]
     else:
         tab_names = [":material/bar_chart: Lift", ":material/scatter_plot: Residuals",
                      ":material/area_chart: Distribución", ":material/star: Feature Impact",
                      ":material/timeline: Feature Effects", ":material/table_chart: Métricas",
-                     ":material/account_tree: Blueprint"]
-    tabs = dict(zip(["roc", "curves", "lift", "dist", "fi", "fe", "metrics", "bp"] if BINARY
-                    else ["lift", "resid", "dist", "fi", "fe", "metrics", "bp"], st.tabs(tab_names)))
+                     ":material/account_tree: Blueprint", ":material/tune: Advanced Tuning"]
+    tabs = dict(zip(["roc", "curves", "lift", "dist", "fi", "fe", "metrics", "bp", "tune"] if BINARY
+                    else ["lift", "resid", "dist", "fi", "fe", "metrics", "bp", "tune"], st.tabs(tab_names)))
 
     # ---------------- binary: ROC, threshold, confusion matrix, extra curves
     if BINARY:
@@ -964,17 +1103,65 @@ elif ss.page == "Modelo":
         label("Métricas por partición")
         mt = pd.DataFrame({plabel(p): ins["partitions"][p]["metrics"] for p in avail})
         st.dataframe(mt, width="stretch", column_config={c_: st.column_config.NumberColumn(format="%.4f") for c_ in mt})
-        c1, c2 = st.columns([1, 2.4])
+        c1, _ = st.columns([1, 2.4])
         with c1:
             label("Filas por partición")
             st.dataframe(pd.Series(m["rows"], name="filas").rename(index=plabel), width="stretch")
-        with c2:
-            st.markdown("**Hiperparámetros**", help=h("params"))
-            hp = pd.Series(m.get("params") or {}, name="valor").to_frame()
-            hp["Qué es"] = [param_help(k_) for k_ in hp.index]
-            st.dataframe(hp, width="stretch",
-                         column_config={"valor": st.column_config.Column("Valor", width="small"),
-                                        "Qué es": st.column_config.TextColumn("Qué es", width="large")})
+
+    # ---------------- Advanced Tuning: the algorithm's hyperparameters, as DataRobot shows them
+    with tabs["tune"]:
+        hp = m.get("hyperparams")
+        if not hp or not hp.get("values"):
+            st.info("Este modelo se registró con una versión anterior de skboard, que solo guardaba los parámetros "
+                    "del pipeline. Vuelve a registrarlo para ver los hiperparámetros del algoritmo.")
+            st.dataframe(pd.Series(m.get("params") or {}, name="valor"), width="stretch")
+        else:
+            vals, defs = hp["values"], hp.get("defaults") or {}
+
+            def show(v) -> str:
+                if isinstance(v, float):
+                    return f"{v:.6g}"
+                return "None" if v is None else str(v)
+
+            def is_changed(p_: str) -> bool:
+                return p_ in defs and vals.get(p_) != defs.get(p_)
+
+            catalog = [(p_, rng) for p_, rng in tuning_for(hp["estimator"]) if p_ in vals]
+            tuned = {p_ for p_, _ in catalog}
+            n_changed = sum(is_changed(p_) for p_ in vals)
+            st.markdown(f"**{hp['estimator']}** · {len(catalog)} hiperparámetros ajustables · "
+                        f"{n_changed} distinto(s) del valor por defecto", help=h("params"))
+            if catalog:
+                tbl = pd.DataFrame([{"Parámetro": p_, "Valor": show(vals[p_]), "Por defecto": show(defs.get(p_)),
+                                     "Rango / valores": rng, "Qué es": param_help(p_),
+                                     "_changed": is_changed(p_)} for p_, rng in catalog])
+                tbl = tbl.sort_values("_changed", ascending=False, kind="stable").reset_index(drop=True)
+                ink_ = T["accent_ink"]
+                styled = tbl.drop(columns="_changed").style.apply(
+                    lambda col: [f"color: {ink_}; font-weight: 600" if c_ else "" for c_ in tbl["_changed"]],
+                    subset=["Parámetro", "Valor"])
+                st.dataframe(styled, hide_index=True, width="stretch",
+                             column_config={"Qué es": st.column_config.TextColumn(width="large"),
+                                            "Rango / valores": st.column_config.TextColumn(width="medium")})
+                st.caption("En color, los hiperparámetros que se cambiaron respecto al valor por defecto del algoritmo. "
+                           "El rango es el habitual de búsqueda (como en Advanced Tuning de DataRobot).")
+            else:
+                st.caption(f"{hp['estimator']} no está en el catálogo de Advanced Tuning; se muestran todos sus "
+                           "parámetros abajo.")
+            rest = [p_ for p_ in vals if p_ not in tuned]
+            with st.expander(f"Otros parámetros del algoritmo ({len(rest)})", expanded=not catalog):
+                st.dataframe(pd.DataFrame([{"Parámetro": p_, "Valor": show(vals[p_]),
+                                            "Por defecto": show(defs.get(p_)), "Qué es": param_help(p_)}
+                                           for p_ in rest]),
+                             hide_index=True, width="stretch",
+                             column_config={"Qué es": st.column_config.TextColumn(width="large")})
+            if hp.get("steps"):
+                label("Preprocesamiento del pipeline")
+                st.dataframe(pd.DataFrame([{"Paso": s_["name"], "Tipo": s_["type"],
+                                            "Configuración distinta del default": ", ".join(
+                                                f"{k_}={show(v_)}" for k_, v_ in s_["changed"].items()) or "—"}
+                                           for s_ in hp["steps"]]),
+                             hide_index=True, width="stretch")
 
     with tabs["bp"]:
         label("Blueprint (pipeline)")

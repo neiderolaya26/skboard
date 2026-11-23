@@ -23,6 +23,15 @@ skboard.log_model(
 Sirve con clasificadores binarios (`predict_proba`) y regresores (`predict`) de sklearn, Pipelines, LightGBM o
 XGBoost. El tipo se detecta solo: binario → ROC, curvas, matriz de confusión; regresión → Lift, residuos, RMSE/MAE/R².
 
+### Data (EDA automático, como la pestaña Data de DataRobot)
+Al registrar el primer modelo de un proyecto se perfilan sus datos de training: tipo de variable, únicos,
+faltantes, estadísticos, importancia univariada frente al target y alertas de calidad (posible fuga de target,
+faltantes disfrazados como -999, tipo ID, outliers, exceso de ceros, constantes). También se puede perfilar
+cualquier dataset desde la vista Data o con:
+```python
+skboard.add_dataset("Riesgo de crédito", df, target="Target", name="Base completa 2026")
+```
+
 ### Backtest OOT (como el external test de DataRobot)
 Con un dataset que tenga las variables del modelo y la columna `Target` se calcula todo para ese periodo:
 ```python

@@ -23,9 +23,10 @@ import uuid
 import numpy as np
 import pandas as pd
 
+from . import eda as E
 from . import insights as I
 
-__all__ = ["log_model", "add_backtest", "remove_backtest", "store_dir", "list_projects", "delete_model",
+__all__ = ["log_model", "add_dataset", "add_backtest", "remove_backtest", "store_dir", "list_projects", "delete_model",
            "delete_project", "set_project_option"]
 
 BACKTEST_PREFIX = "backtest:"
@@ -88,6 +89,41 @@ def _log(msg: str) -> None:
 
     enc = getattr(sys.stdout, "encoding", None) or "utf-8"
     print(msg.encode(enc, errors="replace").decode(enc, errors="replace"))
+
+
+def _plain(v):
+    """JSON-friendly hyperparameter value: scalars as-is, anything else as a short repr."""
+    if isinstance(v, (np.integer, np.floating, np.bool_)):
+        v = v.item()
+    if isinstance(v, float) and not np.isfinite(v):
+        return repr(v)  # nan/inf: valid JSON and comparable with the default
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    return repr(v)[:160]
+
+
+def _hyperparams(model) -> dict:
+    """Hyperparameters of the final estimator (what DataRobot's Advanced Tuning shows), its class defaults
+    and the preprocessing steps of a Pipeline."""
+    est = model.steps[-1][1] if hasattr(model, "steps") else model
+    out = {"estimator": type(est).__name__, "values": {}, "defaults": {}, "steps": []}
+    try:
+        out["values"] = {k: _plain(v) for k, v in est.get_params(deep=False).items()}
+    except Exception:
+        pass
+    try:
+        out["defaults"] = {k: _plain(v) for k, v in type(est)().get_params(deep=False).items()}
+    except Exception:
+        pass
+    for name, step in (model.steps[:-1] if hasattr(model, "steps") else []):
+        try:
+            changed = {k: _plain(v) for k, v in step.get_params(deep=False).items()
+                       if _plain(v) != _plain(type(step)().get_params(deep=False).get(k))}
+        except Exception:
+            changed = {}
+        out["steps"].append({"name": name, "type": type(step).__name__,
+                             "changed": {k: v for k, v in changed.items() if not hasattr(v, "fit")}})
+    return out
 
 
 def _model_type(model) -> str:
@@ -301,6 +337,27 @@ def list_projects(store=None) -> list[str]:
     return sorted(p.name for p in d.iterdir() if (p / "project.json").exists()) if d.exists() else []
 
 
+def add_dataset(project: str, data: pd.DataFrame, *, target: str | None = None, name: str = "Training",
+                store=None, max_rows: int = 100_000) -> dict:
+    """Automatic EDA of a dataset (DataRobot's "Data" tab) stored with the project.
+
+    `target` defaults to the project's target; when the column is absent the profile has no importance
+    (like DataRobot's EDA1). Re-using a name replaces that profile. Returns a small summary.
+    """
+    pdir = _project_dir(project, store)
+    pinfo = json.loads((pdir / "project.json").read_text(encoding="utf-8"))
+    tcol = target or pinfo.get("target")
+    lower = {c.lower(): c for c in data.columns}
+    tcol = tcol if tcol in data.columns else lower.get(str(tcol).lower()) or lower.get("target")
+    prof = E.profile(data, tcol, pinfo.get("target_type"), pinfo.get("positive_class"), max_rows=max_rows)
+    prof.update(name=name.strip(), created=_dt.datetime.now().isoformat(timespec="seconds"))
+    (pdir / "eda").mkdir(exist_ok=True)
+    fname = (_slug(name) or "dataset") + "-" + hashlib.sha1(name.strip().encode("utf-8")).hexdigest()[:6] + ".json"
+    _dump(pdir / "eda" / fname, prof)
+    return {"name": prof["name"], "rows": prof["rows_total"], "columns": prof["columns"],
+            "with_target": prof["target"] is not None}
+
+
 def set_project_option(project: str, *, high_is_bad: bool, store=None) -> None:
     """Which direction is 'worse' for decile ordering (decile 1 = worst).
 
@@ -446,6 +503,7 @@ def log_model(
         params = {k: repr(v)[:200] for k, v in model.get_params(deep=False).items()}
     except Exception:
         params = {}
+    hyperparams = _hyperparams(model)
     try:
         from sklearn.utils import estimator_html_repr
 
@@ -473,7 +531,7 @@ def log_model(
         "dropped_without_target": {k: v for k, v in dropped.items() if v},
         "sample_pct": round(100 * n_train / n_total, 2) if n_train else None,
         "metrics": {m: {p_: parts[p_]["metrics"][m] for p_ in parts} for m in parts["validation"]["metrics"]},
-        "params": params, "seconds": None,
+        "params": params, "hyperparams": hyperparams, "seconds": None,
     }
     mdir.mkdir(parents=True)
     try:
@@ -497,6 +555,14 @@ def log_model(
     lost = sum(dropped.values())
     _log(f"[skboard] {project} / {name}: {m0} val={'n/a' if v0 is None else f'{v0:.4f}'} "
           f"({meta['seconds']}s)" + (f", {lost:,} filas sin target excluidas" if lost else "") + f" -> {mid}")
+    if not (proj_dir / "eda").exists():  # first model of the project: profile its training data
+        try:
+            src_X, src_y = (Xt, yt) if Xt is not None else (Xv, yv)
+            raw_y = (np.where(src_y == 1, pos_label, neg_label) if task == "Binary" else src_y)
+            add_dataset(project, src_X.assign(**{pinfo["target"]: raw_y}), target=pinfo["target"],
+                        name="Training" if Xt is not None else "Validation", store=store)
+        except Exception as e:  # the EDA is a convenience; never fail a model log because of it
+            _log(f"[skboard] EDA no calculado: {e}")
     if backtest is not None:
         add_backtest(project, mid, backtest, estimator=model, target=backtest_target, name=backtest_name,
                      feature_impact=feature_impact, shap=shap, effects_top=effects_top, store=store, seed=seed)

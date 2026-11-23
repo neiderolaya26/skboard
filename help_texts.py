@@ -187,3 +187,83 @@ def param_help(name: str) -> str:
     Unknown parameters get an empty description.
     """
     return PARAMS.get(str(name).rsplit("__", 1)[-1], "")
+
+
+# ---------------------------------------------------------------- Advanced Tuning catalog
+# Tunable hyperparameters per model type, with the usual search range or accepted values, mirroring what
+# DataRobot's Advanced Tuning exposes for the equivalent blueprint. Ranges are typical tuning ranges,
+# not hard library limits.
+PARAMS.update({
+    "p": "Potencia de la distancia de Minkowski: 1 = Manhattan, 2 = Euclídea.",
+    "metric": "Medida de distancia entre filas para buscar vecinos.",
+    "max_delta_step": "Límite al cambio de cada hoja por iteración; ayuda con clases muy desbalanceadas.",
+    "eta0": "Tasa de aprendizaje inicial del descenso de gradiente estocástico.",
+    "epsilon": "Margen de error dentro del cual no se penaliza la predicción (SVR).",
+})
+
+_LINEAR_REG = [("alpha", "0.0001 – 1000 (escala log)"), ("fit_intercept", "True, False"),
+               ("solver", "auto, svd, cholesky, lsqr, sag, saga"), ("max_iter", "100 – 10 000"), ("tol", "1e-6 – 1e-2")]
+_RF = [("n_estimators", "50 – 1 000"), ("max_depth", "None o 2 – 50"),
+       ("max_features", "sqrt, log2 o 0.1 – 1.0"), ("min_samples_leaf", "1 – 200"),
+       ("min_samples_split", "2 – 200"), ("max_leaf_nodes", "None o 8 – 1 024"), ("bootstrap", "True, False"),
+       ("max_samples", "None o 0.1 – 1.0"), ("criterion", "gini, entropy, log_loss · squared_error, absolute_error"),
+       ("ccp_alpha", "0 – 0.05"), ("class_weight", "None, balanced, balanced_subsample")]
+_HGB = [("learning_rate", "0.01 – 0.3"), ("max_iter", "50 – 1 000"), ("max_leaf_nodes", "8 – 256"),
+        ("max_depth", "None o 2 – 20"), ("min_samples_leaf", "5 – 200"), ("l2_regularization", "0 – 10"),
+        ("max_features", "0.1 – 1.0"), ("max_bins", "32 – 255"), ("early_stopping", "auto, True, False"),
+        ("validation_fraction", "0.05 – 0.3"), ("n_iter_no_change", "5 – 50"), ("class_weight", "None, balanced"),
+        ("loss", "log_loss · squared_error, absolute_error, poisson, gamma, quantile")]
+_GB = [("learning_rate", "0.01 – 0.3"), ("n_estimators", "50 – 1 000"), ("max_depth", "2 – 10"),
+       ("subsample", "0.5 – 1.0"), ("min_samples_leaf", "1 – 200"), ("min_samples_split", "2 – 200"),
+       ("max_features", "None, sqrt, log2 o 0.1 – 1.0"), ("max_leaf_nodes", "None o 8 – 256"),
+       ("loss", "log_loss, exponential · squared_error, absolute_error, huber, quantile")]
+_LGBM = [("learning_rate", "0.01 – 0.3"), ("n_estimators", "50 – 2 000"), ("num_leaves", "8 – 256"),
+         ("max_depth", "-1 (sin límite) o 3 – 15"), ("min_child_samples", "5 – 200"),
+         ("min_child_weight", "1e-3 – 10"), ("min_split_gain", "0 – 1"), ("subsample", "0.5 – 1.0"),
+         ("subsample_freq", "0 – 10"), ("colsample_bytree", "0.3 – 1.0"), ("reg_alpha", "0 – 10"),
+         ("reg_lambda", "0 – 10"), ("boosting_type", "gbdt, dart, rf"), ("class_weight", "None, balanced"),
+         ("scale_pos_weight", "1 – negativos/positivos")]
+_XGB = [("learning_rate", "0.01 – 0.3"), ("n_estimators", "50 – 2 000"), ("max_depth", "3 – 12"),
+        ("min_child_weight", "1 – 20"), ("gamma", "0 – 5"), ("subsample", "0.5 – 1.0"),
+        ("colsample_bytree", "0.3 – 1.0"), ("colsample_bylevel", "0.3 – 1.0"), ("reg_alpha", "0 – 10"),
+        ("reg_lambda", "0 – 10"), ("max_delta_step", "0 – 10"), ("scale_pos_weight", "1 – negativos/positivos"),
+        ("tree_method", "hist, approx, exact"), ("booster", "gbtree, dart, gblinear")]
+_TREE = [("max_depth", "None o 2 – 30"), ("min_samples_leaf", "1 – 200"), ("min_samples_split", "2 – 200"),
+         ("max_features", "None, sqrt, log2 o 0.1 – 1.0"), ("max_leaf_nodes", "None o 8 – 1 024"),
+         ("criterion", "gini, entropy, log_loss · squared_error, absolute_error"), ("ccp_alpha", "0 – 0.05"),
+         ("class_weight", "None, balanced")]
+
+TUNING: dict[str, list[tuple[str, str]]] = {
+    "LogisticRegression": [("C", "0.0001 – 1000 (escala log)"), ("penalty", "l1, l2, elasticnet, None"),
+                           ("l1_ratio", "0 – 1 (solo elasticnet)"), ("solver", "lbfgs, liblinear, newton-cg, saga"),
+                           ("max_iter", "100 – 10 000"), ("class_weight", "None, balanced"), ("tol", "1e-6 – 1e-2"),
+                           ("fit_intercept", "True, False")],
+    "Ridge": _LINEAR_REG, "RidgeClassifier": _LINEAR_REG,
+    "Lasso": [("alpha", "0.0001 – 100 (escala log)"), ("max_iter", "1 000 – 50 000"), ("tol", "1e-6 – 1e-2"),
+              ("fit_intercept", "True, False")],
+    "ElasticNet": [("alpha", "0.0001 – 100 (escala log)"), ("l1_ratio", "0 – 1"), ("max_iter", "1 000 – 50 000"),
+                   ("tol", "1e-6 – 1e-2"), ("fit_intercept", "True, False")],
+    "SGDClassifier": [("loss", "log_loss, hinge, modified_huber"), ("penalty", "l1, l2, elasticnet"),
+                      ("alpha", "1e-6 – 1e-1"), ("l1_ratio", "0 – 1"), ("learning_rate", "optimal, constant, adaptive"),
+                      ("eta0", "1e-4 – 1"), ("max_iter", "100 – 10 000"), ("class_weight", "None, balanced")],
+    "RandomForestClassifier": _RF, "RandomForestRegressor": _RF,
+    "ExtraTreesClassifier": _RF, "ExtraTreesRegressor": _RF,
+    "HistGradientBoostingClassifier": _HGB, "HistGradientBoostingRegressor": _HGB,
+    "GradientBoostingClassifier": _GB, "GradientBoostingRegressor": _GB,
+    "LGBMClassifier": _LGBM, "LGBMRegressor": _LGBM,
+    "XGBClassifier": _XGB, "XGBRegressor": _XGB,
+    "DecisionTreeClassifier": _TREE, "DecisionTreeRegressor": _TREE,
+    "KNeighborsClassifier": [("n_neighbors", "1 – 100"), ("weights", "uniform, distance"), ("p", "1, 2"),
+                             ("metric", "minkowski, euclidean, manhattan")],
+    "KNeighborsRegressor": [("n_neighbors", "1 – 100"), ("weights", "uniform, distance"), ("p", "1, 2"),
+                            ("metric", "minkowski, euclidean, manhattan")],
+    "SVC": [("C", "0.001 – 1000 (escala log)"), ("kernel", "rbf, linear, poly, sigmoid"),
+            ("gamma", "scale, auto o 1e-4 – 10"), ("degree", "2 – 5 (solo poly)"), ("class_weight", "None, balanced")],
+    "SVR": [("C", "0.001 – 1000 (escala log)"), ("kernel", "rbf, linear, poly, sigmoid"),
+            ("gamma", "scale, auto o 1e-4 – 10"), ("epsilon", "0.01 – 1")],
+}
+
+
+def tuning_for(estimator: str) -> list[tuple[str, str]]:
+    """Tunable hyperparameters and their usual range for a model type ([] if not catalogued)."""
+    return TUNING.get(estimator, [])
