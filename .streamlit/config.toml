@@ -1,0 +1,43 @@
+# skboard theme. Two first-class palettes: [theme.light] and [theme.dark].
+# Switch in the app menu (⋮ → Settings → Theme). theme.css and the Plotly charts follow the active one.
+# Fonts are set ONLY here: a CSS font-family override breaks Streamlit's Material icon ligatures.
+
+[theme]
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
+baseFontSize = 15
+font = "Segoe UI Variable Text, Segoe UI, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
+headingFont = "Segoe UI Variable Display, Segoe UI, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
+headingFontSizes = ["1.6rem", "1.3rem", "1.1rem", "1rem", "0.95rem", "0.9rem"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+metricValueFontSize = "1.45rem"
+metricValueFontWeight = 600
+
+[theme.light]
+primaryColor = "#1f66c1"
+backgroundColor = "#fbfbfa"
+secondaryBackgroundColor = "#f3f3f0"
+textColor = "#1b1b19"
+linkColor = "#1f66c1"
+borderColor = "#dddcd6"
+codeBackgroundColor = "#f3f3f0"
+dataframeBorderColor = "#e4e3de"
+dataframeHeaderBackgroundColor = "#f6f6f3"
+chartCategoricalColors = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+
+[theme.dark]
+primaryColor = "#2f74d6"
+backgroundColor = "#121211"
+secondaryBackgroundColor = "#191918"
+textColor = "#ecece8"
+linkColor = "#7ab0f5"
+borderColor = "#353532"
+codeBackgroundColor = "#222220"
+dataframeBorderColor = "#2e2e2b"
+dataframeHeaderBackgroundColor = "#1f1f1d"
+chartCategoricalColors = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c"]
+
+[browser]
+gatherUsageStats = false

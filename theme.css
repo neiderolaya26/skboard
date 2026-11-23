@@ -1,0 +1,128 @@
+/* skboard skin: a quiet analytics workspace. Neutral surfaces, hairline borders, one blue accent.
+   Streamlit's own widgets are themed in .streamlit/config.toml ([theme.light] / [theme.dark]); this file
+   only adds what config cannot express.
+
+   Light and dark: every token is a light-dark() pair. Streamlit sets `color-scheme` on the app root to
+   match the active theme, so these resolve instantly when the theme is switched, without a rerun and
+   independently of the OS preference. Keep the values in sync with ui_theme.py.
+
+   Never set font-family here: Streamlit draws icons as Material Symbols ligatures and an override turns
+   them into words. Fonts come from theme.font / theme.headingFont. */
+
+:root {
+  /* Fallback for browsers without light-dark(): the light palette. */
+  --sk-bg: #fbfbfa;
+  --sk-rail: #f3f3f0;
+  --sk-surface: #ffffff;
+  --sk-border: #e4e3de;
+  --sk-text: #1b1b19;
+  --sk-muted: #5e5d58;
+  --sk-accent: #1f66c1;
+  --sk-accent-ink: #1f66c1;
+  --sk-hover: rgba(27, 27, 25, 0.06);
+  --sk-nav-on: #ffffff;
+  --sk-frame: #ffffff;
+}
+@supports (color: light-dark(#000, #fff)) {
+  :root {
+    --sk-bg: light-dark(#fbfbfa, #121211);
+    --sk-rail: light-dark(#f3f3f0, #191918);
+    --sk-surface: light-dark(#ffffff, #1a1a19);
+    --sk-border: light-dark(#e4e3de, #2e2e2b);
+    --sk-text: light-dark(#1b1b19, #ecece8);
+    --sk-muted: light-dark(#5e5d58, #a5a49d);
+    --sk-accent: light-dark(#1f66c1, #2f74d6);       /* fills: white text stays >= 4.5:1 */
+    --sk-accent-ink: light-dark(#1f66c1, #7ab0f5);   /* accent used as text or focus ring */
+    --sk-hover: light-dark(rgba(27, 27, 25, 0.06), rgba(236, 236, 232, 0.08));
+    --sk-nav-on: light-dark(#ffffff, #262624);
+    --sk-frame: light-dark(#ffffff, #1a1a19);
+  }
+}
+
+/* ---------- Page rhythm and type ---------- */
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+[data-testid="stMainBlockContainer"], .block-container { padding-top: 2.6rem; padding-bottom: 3rem; max-width: 1360px; }
+h1 { letter-spacing: -0.015em; line-height: 1.2 !important; padding: 0.15rem 0 0.3rem !important; }
+h2, h3 { letter-spacing: -0.01em; line-height: 1.25 !important; }
+[data-testid="stMetricValue"], [data-testid="stDataFrame"], .sk-num { font-variant-numeric: tabular-nums; }
+[data-testid="stCaptionContainer"] { color: var(--sk-muted); }
+
+/* ---------- Wayfinding: breadcrumb and page subtitle ---------- */
+.st-key-sk_path { gap: 0.35rem !important; }
+.st-key-sk_path button { padding: 0 !important; min-height: 0 !important; font-size: 0.85rem; color: var(--sk-accent-ink); }
+.st-key-sk_path button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.st-key-sk_path [data-testid="stMarkdownContainer"] p { margin: 0; font-size: 0.85rem; }
+.sk-sep, .sk-here { color: var(--sk-muted); }
+.sk-here { font-weight: 500; }
+.sk-sub { color: var(--sk-muted); font-size: 0.95rem; margin: 0 0 1rem; }
+
+/* ---------- Sidebar: brand, navigation list, footer ---------- */
+.sk-brand { display: flex; align-items: center; gap: 0.65rem; margin: 0 0 0.35rem; }
+.sk-brand svg { flex: none; width: 30px; height: 30px; }
+.sk-brand .sk-mark-bg { fill: var(--sk-accent); }
+.sk-brand .sk-mark-fg { fill: #ffffff; }
+.sk-brand-name { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; color: var(--sk-text); }
+.sk-brand-sub { font-size: 0.78rem; line-height: 1.3; color: var(--sk-muted); }
+
+.st-key-sk_nav { gap: 2px !important; }
+.st-key-sk_nav button {
+  justify-content: flex-start; text-align: left;
+  padding: 0.4rem 0.6rem !important; min-height: 2.25rem;
+  border-radius: 8px; color: var(--sk-text); font-weight: 500;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.st-key-sk_nav button:hover { background: var(--sk-hover); color: var(--sk-text); }
+/* The current page gets .st-key-sk_nav_on (set from app.py): raised row, accent ink. */
+.st-key-sk_nav .st-key-sk_nav_on button, .st-key-sk_nav .st-key-sk_nav_on button:hover {
+  background: var(--sk-nav-on); color: var(--sk-accent-ink); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--sk-border);
+}
+.st-key-sk_theme_watch { display: none !important; }  /* invisible theme watcher (ui_theme.py) */
+.st-key-sk_foot [data-testid="stCaptionContainer"] p { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- Surfaces: flat tiles with a hairline ring (no shadows, no nesting) ---------- */
+[data-testid="stMetric"] {
+  background: var(--sk-surface);
+  box-shadow: 0 0 0 1px var(--sk-border);
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem 0.75rem;
+}
+[data-testid="stMetricLabel"] p { font-size: 0.8rem; font-weight: 500; color: var(--sk-muted); }
+[data-testid="stMetricValue"] { letter-spacing: -0.01em; color: var(--sk-text); }
+
+[data-testid="stPlotlyChart"] {
+  background: var(--sk-surface);
+  box-shadow: 0 0 0 1px var(--sk-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+[data-testid="stIFrame"], iframe { border-radius: 10px; }
+[data-testid="stIFrame"] { background: var(--sk-frame); box-shadow: 0 0 0 1px var(--sk-border); }
+
+/* ---------- Tabs: underline tabs, quiet until selected ---------- */
+[data-testid="stTab"] { font-weight: 500; color: var(--sk-muted); transition: color 120ms ease-out; }
+[data-testid="stTab"]:hover { color: var(--sk-text); }
+[data-testid="stTab"][aria-selected="true"], [data-testid="stTab"][aria-selected="true"] p {
+  color: var(--sk-accent-ink); font-weight: 600;
+}
+[data-testid="stTabPanel"] { padding-top: 1.1rem; }
+
+/* ---------- Controls ---------- */
+.stButton > button { font-weight: 500; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+[data-testid="stSliderThumbValue"] { color: var(--sk-accent-ink) !important; font-variant-numeric: tabular-nums; }
+
+/* ---------- Browser surfaces ---------- */
+::selection { background: color-mix(in srgb, var(--sk-accent) 28%, transparent); }
+input, textarea { caret-color: var(--sk-accent-ink); }
+:focus-visible { outline: 2px solid var(--sk-accent-ink) !important; outline-offset: 2px; }
+html { scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.45) transparent; }
+a { text-underline-offset: 3px; }
+
+/* ---------- Accessibility preferences ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; scroll-behavior: auto !important; }
+}
+@media (prefers-contrast: more) {
+  [data-testid="stMetric"], [data-testid="stPlotlyChart"], [data-testid="stIFrame"] { box-shadow: 0 0 0 1px currentColor; }
+  :root { --sk-muted: inherit; }
+}

@@ -1,0 +1,10 @@
+store/
+.venv/
+__pycache__/
+*.pyc
+*.joblib
+.env
+*.csv
+*.xlsx
+*.parquet
+.streamlit/secrets.toml
