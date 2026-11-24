@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import html
 import json
 import math
@@ -17,6 +16,7 @@ import skboard
 import ui_theme
 from help_texts import h, param_help, tuning_for
 from skboard import BACKTEST_PREFIX as BT, store_dir
+from skboard.tables import read_table
 
 st.set_page_config(page_title="skboard", page_icon=":material/query_stats:", layout="wide")
 
@@ -339,23 +339,6 @@ def header(title: str, sub: str | None = None, path: tuple = ()):
     st.title(title)
     if sub:
         st.markdown(f"<div class='sk-sub'>{sub}</div>", unsafe_allow_html=True)
-
-
-def read_table(upload) -> pd.DataFrame:
-    name = upload.name.lower()
-    if name.endswith(".parquet"):
-        return pd.read_parquet(upload)
-    if name.endswith((".xlsx", ".xls")):
-        return pd.read_excel(upload)
-    head = upload.read(65536)
-    upload.seek(0)
-    sample = head.decode("utf-8-sig", errors="replace")
-    try:
-        sep = csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
-    except csv.Error:
-        sep = ","
-    return pd.read_csv(upload, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig",
-                       low_memory=False)
 
 
 def backtest_panel(m: dict, mid: str):
