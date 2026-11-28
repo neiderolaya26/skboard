@@ -124,14 +124,36 @@ def ink(col: pd.Series) -> list[str]:
 # ------------------------------------------------------------------ data (reads JSON only)
 
 
+BROKEN: dict[str, str] = {}
+
+
+def read_json(path: pathlib.Path) -> dict | None:
+    """A store file, or None when it is unreadable (half-copied, edited by hand): one bad file never
+    takes the whole viewer down; it is listed in the sidebar instead."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        BROKEN[str(path)] = type(e).__name__
+        return None
+
+
+def badge(text) -> str:
+    """Text safe inside a :color-badge[...] directive (a ']' would close it early)."""
+    return str(text).replace("[", "(").replace("]", ")")
+
+
 @st.cache_data(ttl=30)
-def projects() -> pd.DataFrame:
+def projects() -> tuple[pd.DataFrame, dict[str, str]]:
     rows = []
+    BROKEN.clear()
     if STORE.exists():
         for pj in STORE.glob("*/project.json"):
-            p = json.loads(pj.read_text(encoding="utf-8"))
+            p = read_json(pj)
+            if not p or "name" not in p:
+                continue
             p.setdefault("target_type", "Binary")
-            metas = [json.loads(m.read_text(encoding="utf-8")) for m in (pj.parent / "models").glob("*/meta.json")]
+            p.setdefault("slug", pj.parent.name)
+            metas = [m for m in map(read_json, (pj.parent / "models").glob("*/meta.json")) if m]
             p["modelos"] = len(metas)
             vals = [m["metrics"].get(p["metric"], {}).get("validation") for m in metas]
             vals = [v for v in vals if v is not None]
@@ -139,14 +161,17 @@ def projects() -> pd.DataFrame:
             p["actualizado"] = max((m["created"] for m in metas), default=p["created"])
             rows.append(p)
     df = pd.DataFrame(rows)
-    return df.sort_values("actualizado", ascending=False).reset_index(drop=True) if len(df) else df
+    df = df.sort_values("actualizado", ascending=False).reset_index(drop=True) if len(df) else df
+    return df, dict(BROKEN)
 
 
 @st.cache_data(ttl=30)
 def leaderboard(slug: str) -> tuple[pd.DataFrame, list[str]]:
     rows, metrics = [], []
     for mj in (STORE / slug / "models").glob("*/meta.json"):
-        m = json.loads(mj.read_text(encoding="utf-8"))
+        m = read_json(mj)
+        if not m:
+            continue
         row = {"model_id": m["model_id"], "#": m["number"], "nombre": m["name"], "modelo": m["model_type"],
                "featurelist": m["featurelist"], "n vars": len(m["features"]), "muestra %": m.get("sample_pct"),
                "creado": pd.to_datetime(m["created"]), "segundos": m.get("seconds"),
@@ -245,7 +270,7 @@ for _k, _v in (("pay_tp", 1.0), ("pay_fp", -1.0), ("pay_tn", 0.0), ("pay_fn", 0.
 
 # ------------------------------------------------------------------ sidebar
 
-projs = projects()
+projs, broken = projects()
 BRAND = """<div class="sk-brand">
 <svg viewBox="0 0 30 30" role="img" aria-label="skboard"><rect class="sk-mark-bg" width="30" height="30" rx="7"/>
 <rect class="sk-mark-fg" x="7" y="16" width="4" height="7" rx="1"/>
@@ -275,6 +300,11 @@ with st.sidebar:
             st.rerun()
     if ss.pop("reloaded", False):
         st.toast("Datos recargados desde el store", icon=":material/check_circle:")
+    if broken:
+        with st.expander(f"{len(broken)} archivo(s) del store no se pudieron leer", icon=":material/warning:"):
+            st.caption("Se omiten hasta que se reparen o se borren (p. ej. volviendo a registrar el modelo).")
+            for path_, err_ in broken.items():
+                st.code(f"{path_}  ({err_})", language=None)
     with st.container(key="sk_foot"):
         st.caption(f":material/{'dark_mode' if DARK else 'light_mode'}: Tema {T['name']} · cámbialo en el menú ⋮ "
                    "(arriba a la derecha): System, Light o Dark")
@@ -391,7 +421,7 @@ def backtest_panel(m: dict, mid: str):
             c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
             victim = c1.selectbox("Eliminar backtest", [b["name"] for b in bts], key=f"bt_del_{mid}")
             with c2.popover("Eliminar", icon=":material/delete:", width="stretch"):
-                st.markdown(f"¿Eliminar los resultados de **{html.escape(victim)}**? El archivo original no se toca.")
+                st.markdown(f"¿Eliminar los resultados de `{victim}`? El archivo original no se toca.")
                 if st.button("Sí, eliminar", type="primary", key=f"bt_del_go_{mid}", width="stretch"):
                     skboard.remove_backtest(pinfo["name"], mid, victim, store=STORE)
                     st.cache_data.clear()
@@ -451,7 +481,9 @@ if ss.page == "Data":
         if c3.button("Perfilar", type="primary", icon=":material/play_arrow:", disabled=up is None, width="stretch"):
             try:
                 with st.spinner("Perfilando el dataset…"):
-                    info = skboard.add_dataset(pinfo["name"], read_table(up), target=dtarget, name=dname, store=STORE)
+                    # the default box (project target) lets the library also find a 'Target' column
+                    tgt = None if dtarget == str(pinfo["target"]) else dtarget
+                    info = skboard.add_dataset(pinfo["name"], read_table(up), target=tgt, name=dname, store=STORE)
             except Exception as e:
                 st.error(f"No se pudo perfilar el dataset: {e}")
             else:
@@ -490,7 +522,7 @@ if ss.page == "Data":
 
     leak = feats[feats["flags"].map(lambda fl: any("fuga" in x for x in fl))]
     if len(leak):
-        st.warning("Posible fuga de target en: **" + ", ".join(map(html.escape, leak["feature"])) + "**. Una variable "
+        st.warning("Posible fuga de target en: " + ", ".join(f"`{v}`" for v in leak["feature"]) + ". Una variable "
                    "que predice el target casi perfecto suele contener información del resultado (posterior a la "
                    "decisión). Revísala antes de entrenar.", icon=":material/warning:")
     st.caption(f"Perfil «{prof['name']}» calculado {prof.get('created', '').replace('T', ' ')}. "
@@ -599,8 +631,8 @@ def model_label(mid: str) -> str:
     return f"M{r['#']} · {r['nombre']}  ({fmt(r[f'{metric0}|validation'], 4 if BINARY else 2)}){tag}"
 
 
-sub = (f":blue-badge[target: {pinfo['target']}] "
-       + (f":gray-badge[clase positiva: {POS}] " if BINARY else ":gray-badge[regresión] ")
+sub = (f":blue-badge[target: {badge(pinfo['target'])}] "
+       + (f":gray-badge[clase positiva: {badge(POS)}] " if BINARY else ":gray-badge[regresión] ")
        + f":gray-badge[métrica: {metric0}] :gray-badge[{len(lb)} modelos]")
 
 # ------------------------------------------------------------------ Leaderboard
@@ -631,9 +663,10 @@ if ss.page == "Leaderboard":
            for p in parts_visible}
     cfg.update({f"{metric}|{b}": st.column_config.NumberColumn(plabel(b), format=nd)
                 for b in bts})
-    cfg[f"{metric}|validation"] = st.column_config.ProgressColumn(
-        "Validation", format=nd, min_value=float(vals.min()) - 1e-9 if len(vals) else 0,
-        max_value=float(vals.max()) if len(vals) else 1)
+    if not asc:  # the bar is fullest for the best model only when higher is better (AUC, R²...)
+        cfg[f"{metric}|validation"] = st.column_config.ProgressColumn(
+            "Validation", format=nd, min_value=float(vals.min()) - 1e-9 if len(vals) else 0,
+            max_value=float(vals.max()) if len(vals) else 1)
     cfg.update({"brecha": st.column_config.NumberColumn("Brecha train-val", format="%.3f" if BINARY else "percent"),
                 "creado": st.column_config.DatetimeColumn("Creado", format="YYYY-MM-DD HH:mm"),
                 "#": st.column_config.NumberColumn("M", format="%d"),
@@ -672,8 +705,8 @@ elif ss.page == "Modelo":
     part = ins["partitions"][src]
     nav_path(("Proyectos", "Proyectos"), (pinfo["name"], "Leaderboard"), (f"M{m['number']}", None))
     st.title(m["name"])
-    tags = " ".join(f":gray-badge[{k}={v}]" for k, v in (m.get("tags") or {}).items())
-    st.markdown(f":blue-badge[{m['model_type']}] :violet-badge[{m['featurelist']} · {len(m['features'])} vars] "
+    tags = " ".join(f":gray-badge[{badge(k)}={badge(v)}]" for k, v in (m.get("tags") or {}).items())
+    st.markdown(f":blue-badge[{m['model_type']}] :violet-badge[{badge(m['featurelist'])} · {len(m['features'])} vars] "
                 f":gray-badge[{part['n']:,} filas en {plabel(src)}] {tags}")
     if m.get("description"):
         st.caption(m["description"])
@@ -1159,7 +1192,7 @@ elif ss.page == "Modelo":
                      f"body{{color:{T['text']};margin:12px}}</style>")
             st.iframe(frame + bp.read_text(encoding="utf-8"), height=380)
         label(f"Variables usadas ({len(m['features'])})")
-        st.markdown(" ".join(f":gray-badge[{v}]" for v in m["features"]))
+        st.markdown(" ".join(f":gray-badge[{badge(v)}]" for v in m["features"]))
         st.caption(f"model_id `{mid}` · registrado {m['created'].replace('T', ' ')} en {m.get('seconds')} s")
 
 # ------------------------------------------------------------------ Comparar
@@ -1236,10 +1269,16 @@ elif ss.page == "Comparar":
 elif ss.page == "Featurelists":
     header("Featurelists",
            path=(("Proyectos", "Proyectos"), (pinfo["name"], "Leaderboard"), ("Featurelists", None)))
-    groups = {}
+    groups, by_name = {}, {}
     for mid in ids:
         mm = meta(slug, mid)
-        g = groups.setdefault(mm["featurelist"], {"features": mm["features"], "models": []})
+        feats_ = tuple(mm["features"])
+        variants = by_name.setdefault(mm["featurelist"], [])
+        if feats_ not in variants:  # same name, different variables (e.g. two 'Todas (12)'): keep both apart
+            variants.append(feats_)
+        i_ = variants.index(feats_)
+        key_ = mm["featurelist"] if i_ == 0 else f"{mm['featurelist']} · variante {i_ + 1}"
+        g = groups.setdefault(key_, {"features": mm["features"], "models": []})
         g["models"].append((mid, mm["metrics"].get(metric0, {}).get("validation")))
     pick = max if higher_is_better(metric0) else min
     fl = pd.DataFrame([{"featurelist": k_, "variables": len(g["features"]), "modelos": len(g["models"]),
@@ -1253,5 +1292,5 @@ elif ss.page == "Featurelists":
     name = fl.iloc[ev.selection.rows[0]]["featurelist"] if ev.selection.rows else fl.iloc[0]["featurelist"]
     g = groups[name]
     st.subheader(name)
-    st.markdown(" ".join(f":gray-badge[{v}]" for v in g["features"]))
+    st.markdown(" ".join(f":gray-badge[{badge(v)}]" for v in g["features"]))
     st.caption("Modelos con esta lista: " + ", ".join(model_label(mid) for mid, _ in g["models"]))

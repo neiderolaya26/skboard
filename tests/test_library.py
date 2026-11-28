@@ -162,3 +162,30 @@ def test_classifier_without_predict_proba_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="without predict_proba"):
         skboard.log_model("svm", "x", LinearSVC().fit(X, Y), X_valid=X, y_valid=Y, store=tmp_path)
     assert not any(tmp_path.glob("*/project.json"))
+
+
+def test_model_without_classes_attribute_uses_0_1(tmp_path):
+    class Bare:  # predict_proba only, like a hand-written wrapper
+        def predict_proba(self, X_):
+            return MODEL.predict_proba(X_)
+
+    mid = skboard.log_model("bare", "x", Bare(), X_valid=X, y_valid=Y, store=tmp_path, shap=False)
+    pinfo = json.loads(next(tmp_path.glob("*/project.json")).read_text(encoding="utf-8"))
+    assert mid and pinfo["negative_class"] == 0
+
+
+def test_numbers_are_not_reused_after_deleting_the_last_model(tmp_path):
+    for i in range(3):
+        skboard.log_model("p", f"m{i}", MODEL, X_valid=X, y_valid=Y, store=tmp_path)
+    skboard.delete_model("p", "M3", store=tmp_path)
+    skboard.log_model("p", "nuevo", MODEL, X_valid=X, y_valid=Y, store=tmp_path)
+    nums = sorted(json.loads(f.read_text(encoding="utf-8"))["number"] for f in tmp_path.glob("p/models/*/meta.json"))
+    assert nums == [1, 2, 4]
+
+
+def test_add_dataset_explicit_target_never_falls_back(tmp_path):
+    skboard.log_model("p", "lr", MODEL, X_valid=X, y_valid=Y, store=tmp_path)
+    df = X.assign(target=Y)
+    assert skboard.add_dataset("p", df, target="no_existe", name="a", store=tmp_path)["with_target"] is False
+    assert skboard.add_dataset("p", df, target="TARGET", name="b", store=tmp_path)["with_target"] is True
+    assert skboard.add_dataset("p", df, name="c", store=tmp_path)["with_target"] is True  # project default

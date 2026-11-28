@@ -1,6 +1,6 @@
 # Changelog
 
-## Sin publicar
+## 0.1.1 — 2026-11-27
 
 ### Corregido
 - App: un CSV separado por `;` con decimales con punto (p. ej. `to_csv(sep=';')`) ya no se lee como texto; la
@@ -8,6 +8,17 @@
 - `list_projects()` devuelve los nombres de los proyectos (los que aceptan las demás funciones), no sus carpetas.
 - `log_model` rechaza con un mensaje claro un clasificador sin `predict_proba` (p. ej. `LinearSVC`) en vez de
   registrarlo como regresión.
+- Un modelo sin `classes_` usa las clases `[0, 1]` de forma coherente (antes fallaba con un error confuso).
+- Los números de modelo (M1, M2…) no se reutilizan aunque se borre el último.
+- `add_dataset(target=...)` ya no cambia en silencio a otra columna si la indicada no existe.
+- App: un `project.json` o `meta.json` dañado ya no tumba el visor; se omite y se lista en la barra lateral.
+- App: featurelists con el mismo nombre pero distintas variables se muestran por separado («variante 2»).
+- App: la barra de progreso del leaderboard solo aparece en métricas donde mayor es mejor.
+- App: tags, featurelists o variables con `[` `]` ya no rompen las insignias, y los nombres en avisos se
+  muestran tal cual (sin `&amp;`).
+
+### Mantenimiento
+- CI con `actions/checkout@v5` y `setup-uv@v7` (Node 24). Docstrings actualizados.
 
 ## 0.1.0 — 2026-11-23
 

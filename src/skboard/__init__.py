@@ -4,7 +4,7 @@
     skboard.log_model("mi proyecto", "LGBM base", model,
                       X_valid=Xv, y_valid=yv, X_train=Xt, y_train=yt, pos_label=1)
 
-Then: `uv run streamlit run app.py` in the sk-explorer folder.
+Then: `uv run streamlit run app.py` in the skboard folder.
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ def _binary_labels(y, pos_label, neg_label) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _negative_class(model, pos_label):
-    classes = list(getattr(model, "classes_", []))
+    classes = list(getattr(model, "classes_", [0, 1]))  # same default as insights.positive_index
     others = [c for c in classes if str(c) != str(pos_label)]
     return others[0] if others else None
 
@@ -358,9 +358,12 @@ def add_dataset(project: str, data: pd.DataFrame, *, target: str | None = None, 
     """
     pdir = _project_dir(project, store)
     pinfo = json.loads((pdir / "project.json").read_text(encoding="utf-8"))
-    tcol = target or pinfo.get("target")
     lower = {c.lower(): c for c in data.columns}
-    tcol = tcol if tcol in data.columns else lower.get(str(tcol).lower()) or lower.get("target")
+    if target:  # an explicit target is used as given (case-insensitive) or not at all: never another column
+        tcol = target if target in data.columns else lower.get(str(target).lower())
+    else:
+        tcol = pinfo.get("target")
+        tcol = tcol if tcol in data.columns else lower.get(str(tcol).lower()) or lower.get("target")
     prof = E.profile(data, tcol, pinfo.get("target_type"), pinfo.get("positive_class"), max_rows=max_rows)
     prof.update(name=name.strip(), created=_dt.datetime.now().isoformat(timespec="seconds"))
     (pdir / "eda").mkdir(exist_ok=True)
@@ -434,9 +437,10 @@ def log_model(
     task: str | None = None,
     high_is_bad: bool | None = None,
 ) -> str:
-    """Compute DataRobot-style insights for a binary classifier and save them. Returns model_id.
+    """Compute DataRobot-style insights for a binary classifier or a regressor and save them. Returns model_id.
 
-    The model must expose predict_proba/classes_ (sklearn, Pipeline, LightGBM, XGBoost...).
+    Classifiers must expose predict_proba/classes_ and regressors predict (sklearn, Pipeline, LightGBM,
+    XGBoost...); the task is detected from the model and the target, or forced with task=.
     With fit=True it is fitted on X_train/y_train first. cv=k adds out-of-fold
     "Cross Validation" metrics computed on X_train with cloned models (k extra fits).
     Feature impact and feature effects are computed on the validation partition.
@@ -536,7 +540,8 @@ def log_model(
     n_train = len(Xt) if Xt is not None else None
     n_total = sum(len(x) for x in (Xt, Xv, Xh) if x is not None)
     meta = {
-        "model_id": mid, "number": max(numbers, default=0) + 1, "name": name, "model_type": _model_type(model),
+        # numbers are never reused, even after deleting the last model: 'M3' keeps meaning one model
+        "model_id": mid, "number": max(numbers + [int(pinfo.get("last_number") or 0)], default=0) + 1, "name": name, "model_type": _model_type(model),
         "description": description, "tags": tags or {}, "created": _dt.datetime.now().isoformat(timespec="seconds"),
         "featurelist": featurelist or f"Todas ({len(cols)})", "features": cols,
         "rows": {k: v["n"] for k, v in parts.items()},
@@ -557,8 +562,10 @@ def log_model(
             joblib.dump(model, mdir / "model.joblib")
         meta["seconds"] = round(time.time() - t0, 1)
         _dump(mdir / "meta.json", meta)
-        if not pj.exists():
-            _dump(pj, pinfo)
+        if pj.exists():  # re-read: the viewer may have changed an option meanwhile
+            pinfo = json.loads(pj.read_text(encoding="utf-8"))
+        pinfo["last_number"] = meta["number"]
+        _dump(pj, pinfo)
     except BaseException:
         shutil.rmtree(mdir, ignore_errors=True)  # no half-written model folders
         raise
