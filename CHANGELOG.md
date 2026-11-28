@@ -1,5 +1,14 @@
 # Changelog
 
+## Sin publicar
+
+### Corregido
+- App: un CSV separado por `;` con decimales con punto (p. ej. `to_csv(sep=';')`) ya no se lee como texto; la
+  marca decimal se detecta del contenido (`skboard.tables.read_table`).
+- `list_projects()` devuelve los nombres de los proyectos (los que aceptan las demás funciones), no sus carpetas.
+- `log_model` rechaza con un mensaje claro un clasificador sin `predict_proba` (p. ej. `LinearSVC`) en vez de
+  registrarlo como regresión.
+
 ## 0.1.0 — 2026-11-23
 
 Primera versión completa.

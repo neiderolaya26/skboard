@@ -183,6 +183,12 @@ def _task_of(model, y) -> str:
         if n_classes <= 2 and len(vals) <= 2:
             return "Binary"
         raise ValueError(f"Multiclass models ({n_classes} classes) are not supported yet; only binary and regression.")
+    from sklearn.base import is_classifier
+
+    if is_classifier(model) or hasattr(model, "classes_"):
+        raise ValueError(f"{_model_type(model)} is a classifier without predict_proba; skboard needs probabilities "
+                         "(e.g. SVC(probability=True) or CalibratedClassifierCV). Pass task='Regression' only if "
+                         "it really is a regressor.")
     if not pd.api.types.is_numeric_dtype(pd.Series(y).dropna()):
         raise ValueError("Only binary classification and numeric regression targets are supported.")
     return "Regression"
@@ -333,8 +339,14 @@ def remove_backtest(project: str, model_ref: str, name: str, store=None) -> None
 
 
 def list_projects(store=None) -> list[str]:
-    d = store_dir(store)
-    return sorted(p.name for p in d.iterdir() if (p / "project.json").exists()) if d.exists() else []
+    """Names of the projects in the store, as accepted by every other function (not their folder slugs)."""
+    names = []
+    for pj in store_dir(store).glob("*/project.json"):
+        try:
+            names.append(json.loads(pj.read_text(encoding="utf-8"))["name"])
+        except (OSError, ValueError, KeyError):
+            continue
+    return sorted(names)
 
 
 def add_dataset(project: str, data: pd.DataFrame, *, target: str | None = None, name: str = "Training",

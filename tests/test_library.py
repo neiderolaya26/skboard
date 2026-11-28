@@ -131,3 +131,34 @@ def test_eda_flags_and_importance():
     assert any("-999" in fl for fl in feats["codigo"]["flags"])
     assert feats["x1"]["importance"] > feats["x2"]["importance"]
     assert prof["target"]["positive_rate"] == pytest.approx(Y.mean())
+
+
+def test_semicolon_csv_keeps_dot_or_comma_decimals():
+    import io
+
+    from skboard.tables import csv_format, read_table
+
+    dot = io.BytesIO("x1;x2;Target\n1.5;-0.25;1\n2.75;3.0;0\n".encode("utf-8"))
+    dot.name = "oot.csv"
+    df = read_table(dot)
+    assert df["x1"].tolist() == [1.5, 2.75] and df["x2"].tolist() == [-0.25, 3.0]
+    comma = io.BytesIO("x1;x2;Target\n1,5;-0,25;1\n1.234,5;3,0;0\n".encode("utf-8"))
+    comma.name = "oot.csv"
+    assert read_table(comma)["x2"].tolist() == [-0.25, 3.0]
+    assert csv_format("a,b\n1.5,2\n") == (",", ".")
+
+
+def test_list_projects_returns_names_usable_by_the_api(tmp_path):
+    for name in ("Riesgo de crédito", "p"):
+        skboard.log_model(name, "lr", MODEL, X_valid=X, y_valid=Y, store=tmp_path)
+    assert skboard.list_projects(tmp_path) == ["Riesgo de crédito", "p"]
+    assert skboard.delete_project(skboard.list_projects(tmp_path)[0], store=tmp_path)
+    assert skboard.list_projects(tmp_path) == ["p"]
+
+
+def test_classifier_without_predict_proba_is_rejected(tmp_path):
+    from sklearn.svm import LinearSVC
+
+    with pytest.raises(ValueError, match="without predict_proba"):
+        skboard.log_model("svm", "x", LinearSVC().fit(X, Y), X_valid=X, y_valid=Y, store=tmp_path)
+    assert not any(tmp_path.glob("*/project.json"))
