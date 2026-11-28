@@ -2,7 +2,7 @@
 
 Leaderboard, insights y EDA al estilo de DataRobot para los modelos que entrenas tú mismo en Python, sin subir
 nada a ningún servicio: una librería que registra cada modelo (`skboard.log_model`) y una app local en Streamlit
-para explorarlos. Versión **0.1.0** · cambios en [CHANGELOG.md](CHANGELOG.md).
+para explorarlos. Versión **0.1.1** · cambios en [CHANGELOG.md](CHANGELOG.md).
 
 ## 0. Instalación (una vez)
 1. Instala uv: `winget install --id=astral-sh.uv -e` (o https://docs.astral.sh/uv/).

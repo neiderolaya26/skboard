@@ -1,6 +1,6 @@
 [project]
 name = "skboard"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local DataRobot-style insights for scikit-learn models (logger + Streamlit viewer)"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26", "pandas>=2.2", "scikit-learn>=1.4", "joblib>=1.3"]
